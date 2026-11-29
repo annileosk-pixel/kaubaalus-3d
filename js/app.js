@@ -10,6 +10,8 @@ const HOLJUK = 60;                    // käes olev kast hõljub maandumiskohast
 const ALUSE_KG = 25;
 
 /* ---------- Seis ---------- */
+let puude = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);     // telefon või tahvel
+if (puude) { document.body.classList.add('puude'); document.getElementById('vaateVihje').textContent = 'Üks sõrm: pööra vaadet · kaks sõrme: suurenda ja nihuta · puuduta kaupa, et see kätte võtta.'; }
 const S = { voor: 0, p: [[], []], kile: [false, false], esitus: null, parim: null, alustatud: false };
 let kastid = [];                      // käimasoleva vooru kastide kirjeldused
 const objektid = new Map();           // id → { k, mesh, mats, riiul }
@@ -318,7 +320,10 @@ function liigutaKast(o, x, y, z, rot, tip, kestus = 160) {
 function suurus() {
   const r = $('lava').getBoundingClientRect();
   renderer.setSize(Math.max(200, r.width), Math.max(200, r.height), false);
-  kaamera.aspect = Math.max(200, r.width) / Math.max(200, r.height); kaamera.updateProjectionMatrix();
+  const suhe = Math.max(200, r.width) / Math.max(200, r.height);
+  kaamera.aspect = suhe;
+  kaamera.fov = suhe >= 1.3 ? 35 : Math.min(78, 2 * Math.atan(Math.tan(35 * Math.PI / 360) * 1.3 / suhe) * 180 / Math.PI);   // püstisel ekraanil sama laiune vaade
+  kaamera.updateProjectionMatrix();
 }
 new ResizeObserver(suurus).observe($('lava'));
 
@@ -331,6 +336,7 @@ function kaader(nyyd) {
   uuendaKaamera();
   if (kaes && animid.length && !tiir && !nihe) uuendaKaes();
   $('nuppLahendus').hidden = S.voor !== 0 || lukus;
+  $('puuteNupud').hidden = !(puude && kaes);
   renderer.render(stseen, kaamera);
   requestAnimationFrame(kaader);
 }
@@ -378,7 +384,7 @@ function uuendaKaart(id) {
     $('kaardiPealkiri').textContent = 'Kaup';
     c.width = 480; c.height = 200; ctx.clearRect(0, 0, 480, 200);
     ctx.fillStyle = '#5c6b7a'; ctx.font = '400 22px Arial, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Liigu hiirega kaubale või võta see kätte', 240, 106);
+    ctx.fillText(puude ? 'Puuduta kaupa, et see kätte võtta' : 'Liigu hiirega kaubale või võta see kätte', 240, 106);
   } else {
     $('kaardiPealkiri').textContent = k.nimi;
     c.width = 480; c.height = Math.round(480 * k.h / k.d);
@@ -390,6 +396,10 @@ function uuendaKaart(id) {
     if (kaes && kaes.id === id) rida('Asend', kaes.tip ? 'külili' : 'püsti');
   }
   $('nuppPoora').disabled = $('nuppKulili').disabled = $('nuppTagasi').disabled = !kaes;
+  // puuteekraanil näidatakse kauba andmeid 3D-vaate kohal, sest kaart jääb ekraanil allapoole
+  const m = k ? [k.orn && 'kergesti purunev', k.ules && 'see pool üles', k.kuiv && 'hoida kuivas', k.maxkg && `peale kuni ${k.maxkg} kg`].filter(Boolean) : [];
+  $('puuteInfo').textContent = k ? `${k.nimi} · ${k.kg} kg · ${k.sisu}${m.length ? ' · ' + m.join(', ') : ''}` : '';
+  $('puuteInfo').hidden = !k;
 }
 
 function uuendaSeis() {
@@ -469,14 +479,16 @@ function vota(id) {
   louend.classList.add('kaes');
   uuendaKaart(id); uuendaSeis(); salvesta();
   if (kaes.liikmed.length) teade('info', `Tõstad virna: ${kaes.liikmed.length + 1} kaupa korraga`, 'Pealmine kaup liigub alumisega kaasa. Klõpsa alusel, et virn maha panna. Virna ei saa pöörata; pööramiseks tõsta kaubad ükshaaval.');
+  else if (puude) teade('info', `${yhik(o.k, 'nom', true)} on käes`, `Lohista sõrmega aluse kohale ja vajuta nuppu „Pane maha". Kaup liigub sõrmest veidi kõrgemal, et see oleks näha.`);
   else teade('info', `${yhik(o.k, 'nom', true)} on käes`, `Liiguta hiir aluse kohale ja klõpsa, et ${yhik(o.k)} maha panna. R pöörab, T keerab külili.`);
   return true;
 }
 
 let viimaneSyndmus = null;
+const PUUTENIHE = 70;        // puuteekraanil hoitakse kaupa sõrmest nii palju kõrgemal (px)
 function uuendaKaes(e) {
   if (!kaes) return;
-  if (e) viimaneSyndmus = e; else e = viimaneSyndmus;
+  if (e) viimaneSyndmus = e = e.pointerType === 'touch' ? { clientX: e.clientX, clientY: e.clientY - PUUTENIHE } : e; else e = viimaneSyndmus;
   if (!e) return;
   const o = objektid.get(kaes.id), m = moodud(o.k, kaes.rot, kaes.tip);
   seaKiir(e);
@@ -575,8 +587,29 @@ let tiir = null, nihe = null, all = null;
 const piira = (v, a, b) => Math.min(b, Math.max(a, v));
 function suumi(k) { kaam.d = piira(kaam.d * k, 1700, 9500); uuendaKaes(); }
 louend.addEventListener('contextmenu', e => e.preventDefault());
+// Puuteekraan: üks sõrm pöörab vaadet või liigutab käes olevat kaupa, kaks sõrme suurendavad ja nihutavad.
+// Kaup pannakse maha nupust „Pane maha", mitte sõrme tõstmisel, et koht oleks enne näha.
+const sormed = new Map(); let naps = null;
+function nihuta(dxPx, dyPx) {
+  const mm = 0.63 * kaam.d / Math.max(200, louend.clientHeight), dx = dxPx * mm, dy = dyPx * mm / Math.max(0.35, Math.sin(kaam.el));
+  const c = Math.cos(kaam.az), sn = Math.sin(kaam.az);
+  kaam.sx = piira(kaam.sx - c * dx - sn * dy, -3000, 1900); kaam.sy = piira(kaam.sy - sn * dx + c * dy, -1000, 1800);
+}
+function napsuSeis() { const [a, b] = [...sormed.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 louend.addEventListener('pointerdown', e => {
-  louend.setPointerCapture(e.pointerId);
+  try { louend.setPointerCapture(e.pointerId); } catch {}
+  if (e.pointerType === 'touch') {
+    if (!puude) { puude = true; document.body.classList.add('puude'); $('vaateVihje').textContent = 'Üks sõrm: pööra vaadet · kaks sõrme: suurenda ja nihuta · puuduta kaupa, et see kätte võtta.'; }
+    sormed.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (sormed.size === 2) { naps = napsuSeis(); tiir = null; all = null; return; }
+    if (sormed.size > 2) return;
+    all = { x: e.clientX, y: e.clientY, liikus: false, vottis: false, kaesAlgul: !!kaes, puude: true };
+    if (kaes) { uuendaKaes(e); return; }
+    const id = lukus ? null : kastHiireAll(e);
+    if (id) { all.vottis = vota(id); if (all.vottis) uuendaKaes({ clientX: e.clientX, clientY: e.clientY + PUUTENIHE, pointerType: 'touch' }); }   // võtmise hetkel jääb kaup sõrme alla
+    else tiir = { x: e.clientX, y: e.clientY };
+    return;
+  }
   all = { x: e.clientX, y: e.clientY, liikus: false, vottis: false, kaesAlgul: !!kaes };
   if (e.button !== 0) { nihe = { x: e.clientX, y: e.clientY }; return; }
   if (kaes) return;
@@ -585,14 +618,24 @@ louend.addEventListener('pointerdown', e => {
   else tiir = { x: e.clientX, y: e.clientY };
 });
 louend.addEventListener('pointermove', e => {
-  if (all && Math.hypot(e.clientX - all.x, e.clientY - all.y) > 8) all.liikus = true;
-  if (nihe) {
-    const mm = 0.63 * kaam.d / Math.max(200, louend.clientHeight), dx = (e.clientX - nihe.x) * mm, dy = (e.clientY - nihe.y) * mm / Math.max(0.35, Math.sin(kaam.el));
-    const c = Math.cos(kaam.az), sn = Math.sin(kaam.az);
-    kaam.sx = piira(kaam.sx - c * dx - sn * dy, -3000, 1900); kaam.sy = piira(kaam.sy - sn * dx + c * dy, -1000, 1800);
-    nihe = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === 'touch') {
+    if (!sormed.has(e.pointerId)) return;
+    sormed.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (sormed.size >= 2 && naps) {
+      const n = napsuSeis();
+      if (n.d > 10 && naps.d > 10) kaam.d = piira(kaam.d * naps.d / n.d, 1700, 9500);
+      nihuta(n.x - naps.x, n.y - naps.y); naps = n; uuendaKaes();
+      return;
+    }
+    if (all && Math.hypot(e.clientX - all.x, e.clientY - all.y) > 8) all.liikus = true;
+    if (tiir) {
+      kaam.az -= (e.clientX - tiir.x) * 0.006; kaam.el = piira(kaam.el + (e.clientY - tiir.y) * 0.005, 0.12, 1.35);
+      tiir = { x: e.clientX, y: e.clientY };
+    } else if (kaes && all && (all.liikus || all.kaesAlgul)) uuendaKaes(e);
     return;
   }
+  if (all && Math.hypot(e.clientX - all.x, e.clientY - all.y) > 8) all.liikus = true;
+  if (nihe) { nihuta(e.clientX - nihe.x, e.clientY - nihe.y); nihe = { x: e.clientX, y: e.clientY }; return; }
   if (!tiir && kaes && all && all.kaesAlgul && all.liikus && (e.buttons & 1)) tiir = { x: e.clientX, y: e.clientY };   // kaup käes + lohistamine = vaate pööramine
   if (tiir) {
     kaam.az -= (e.clientX - tiir.x) * 0.006;
@@ -604,7 +647,14 @@ louend.addEventListener('pointermove', e => {
     if (id !== vaadeldav) { vaadeldav = id; if (id) uuendaKaart(id); }
   }
 });
+function puuteLopp(e) {
+  sormed.delete(e.pointerId);
+  if (sormed.size < 2) naps = null;
+  if (sormed.size === 0) { tiir = null; all = null; }
+}
+louend.addEventListener('pointercancel', e => { if (e.pointerType === 'touch') puuteLopp(e); else { tiir = nihe = all = null; } });
 louend.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch') { puuteLopp(e); return; }
   const a = all; all = null;
   if (nihe) { nihe = null; if (kaes) uuendaKaes(e); return; }
   if (tiir) { tiir = null; if (kaes) uuendaKaes(e); return; }
@@ -635,6 +685,8 @@ $('vaadeAlus').addEventListener('click', () => kaameraSihile(lukus ? ALUSEVAADE 
 $('suumS').addEventListener('click', () => kaameraSihile({ d: piira(kaam.d * 0.8, 1700, 9500) }, 200));
 $('suumV').addEventListener('click', () => kaameraSihile({ d: piira(kaam.d * 1.25, 1700, 9500) }, 200));
 $('nuppLahendus').addEventListener('click', naitaLahendust);
+$('pPane').addEventListener('click', () => { if (kaes && !kaes.koht) teade('info', 'Vali enne koht', 'Lohista kaup sõrmega aluse kohale, siis vajuta „Pane maha".'); else pane(); });
+$('pPoora').addEventListener('click', poora); $('pKulili').addEventListener('click', kulili); $('pRiiul').addEventListener('click', riiulile);
 
 /* ---------- Kiletamine ja transpordietikett ---------- */
 // Kiletamine nagu päris laos:
@@ -788,7 +840,7 @@ $('nuppEdasi').addEventListener('click', () => {
   if (S.voor === 0) { if (kaes) riiulile(); S.voor = 1; S.v2 = true; }
   else { S.voor = 0; S.p = [[], []]; S.kile = [false, false]; S.esitus = null; S.v2 = false; }
   algaVoor(); salvesta();
-  teade('info', VOORUD[S.voor].nimi, 'Klõpsa riiulil kaubal, et see kätte võtta.');
+  teade('info', VOORUD[S.voor].nimi, (puude ? 'Puuduta riiulil kaupa, et see kätte võtta.' : 'Klõpsa riiulil kaubal, et see kätte võtta.'));
 });
 
 /* ---------- Juhis ---------- */
@@ -806,13 +858,14 @@ suurus();
 algaVoor();
 if (S.alustatud) { $('juhis').hidden = true; }
 if (lukus) teade('ok', S.voor === 0 ? '1. voor on tehtud' : 'Harjutus on tehtud', S.voor === 0 ? 'Vajuta nuppu „Edasi 2. vooru".' : `Sinu tulemus on ${S.esitus?.pr ?? 0}%.`);
-else teade('info', VOORUD[S.voor].nimi, 'Klõpsa riiulil kaubal, et see kätte võtta.');
+else teade('info', VOORUD[S.voor].nimi, (puude ? 'Puuduta riiulil kaupa, et see kätte võtta.' : 'Klõpsa riiulil kaubal, et see kätte võtta.'));
 requestAnimationFrame(kaader);
 
 // Abivahend testimiseks: maailma punkt → ekraani koordinaadid.
 window.__dbg = {
   seis: () => JSON.parse(JSON.stringify({ ...S, kaes, lukus })),
   kaam: () => ({ ...kaam }),
+  puude: () => puude,
   ekraan(x, y, z) {
     uuendaKaamera(); kaamera.updateMatrixWorld();
     const v = new THREE.Vector3(x, y, z).project(kaamera), r = louend.getBoundingClientRect();

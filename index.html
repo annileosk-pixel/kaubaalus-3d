@@ -2,7 +2,7 @@
 <html lang="et">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kaubaaluse komplekteerimine</title>
 <link rel="stylesheet" href="css/app.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
@@ -19,6 +19,13 @@
       <button type="button" id="suumS" title="Vaata lähemalt (+)">+</button>
       <button type="button" id="vaadeAlus" title="Too kaubaalus lähemale">Alus lähedalt</button>
       <button type="button" id="vaadeAlg" title="Näita riiulit ja alust korraga">Kogu vaade</button>
+    </div>
+    <div id="puuteInfo" hidden></div>
+    <div id="puuteNupud" hidden>
+      <button type="button" id="pPane" class="pea">✓ Pane maha</button>
+      <button type="button" id="pPoora">⟳ Pööra</button>
+      <button type="button" id="pKulili">Külili</button>
+      <button type="button" id="pRiiul">✕ Riiulile</button>
     </div>
     <div id="vaateVihje">Lohista: pööra vaadet · parem hiireklahv: nihuta · rullik: suurenda. Töötab ka siis, kui kaup on käes.</div>
   </main>
@@ -101,6 +108,7 @@
       <li><strong>Pane kaup alusele:</strong> liiguta hiir aluse kohale ja klõpsa uuesti. Kaupa võib ka riiulilt hiirega alusele lohistada.</li>
       <li><strong>Pööra kaupa:</strong> klahv <kbd>R</kbd> pöörab kaupa 90°, klahv <kbd>T</kbd> keerab selle külili, klahv <kbd>Esc</kbd> paneb selle riiulile tagasi.</li>
       <li><strong>Muuda paigutust:</strong> alusel olevat kaupa saab klõpsuga uuesti kätte võtta. Kui selle peal on teine kaup, tõstad kogu virna korraga.</li>
+      <li><strong>Telefonis ja tahvlis:</strong> puuduta kaupa, et see kätte võtta, lohista see sõrmega aluse kohale ja vajuta nuppu „Pane maha". Ühe sõrmega lohistades pöörad vaadet, kahe sõrmega suurendad ja nihutad. Telefoni on mugavam hoida külili.</li>
       <li><strong>Vaata ringi:</strong> lohista hiirega, et vaadet pöörata, ja hoia all paremat hiireklahvi, et vaadet nihutada. Rullik ning nupud − ja + toovad aluse lähemale või viivad kaugemale. Kõik see töötab ka siis, kui kaup on käes.</li>
     </ul>
 
